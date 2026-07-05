@@ -1,0 +1,1306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QR Studio — Generate &amp; Style QR Codes</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+<!-- QR generation engine (supports dot/corner styles, gradients, logos, SVG/PNG export) -->
+<script src="https://cdn.jsdelivr.net/npm/qr-code-styling@1.6.0-rc.1/lib/qr-code-styling.js"></script>
+<!-- PDF export -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<!-- ZIP bundling for batch export -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+<style>
+  :root{
+    --ink:#0F1115;
+    --panel:#17191F;
+    --panel-2:#1D2027;
+    --line:#2A2D36;
+    --text:#E8E9ED;
+    --muted:#8B8F9A;
+    --accent:#6E5BFF;
+    --accent-soft:#6E5BFF33;
+    --mint:#00D9A3;
+    --warn:#E8B339;
+    --danger:#FF5C5C;
+    --radius:14px;
+    --mono:'JetBrains Mono', monospace;
+    --display:'Space Grotesk', sans-serif;
+    --body:'Inter', sans-serif;
+  }
+
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;height:100%;}
+  body{
+    background:
+      radial-gradient(circle at 15% 0%, #1a1730 0%, transparent 45%),
+      var(--ink);
+    color:var(--text);
+    font-family:var(--body);
+    display:flex;
+    flex-direction:column;
+    height:100vh;
+    overflow:hidden;
+  }
+
+  .grid-overlay{
+    position:fixed; inset:0; pointer-events:none; opacity:.35; z-index:0;
+    background-image:
+      linear-gradient(var(--line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    background-size:42px 42px;
+    mask-image: radial-gradient(circle at 50% 20%, black 0%, transparent 70%);
+  }
+
+  header{
+    position:relative; z-index:1; flex:0 0 auto;
+    padding:24px 32px 14px;
+    display:flex; align-items:baseline; justify-content:space-between; gap:16px;
+    flex-wrap:wrap;
+    max-width:1280px; margin:0 auto; width:100%;
+  }
+  .brand{display:flex; align-items:center; gap:12px;}
+  .brand-mark{
+    width:34px;height:34px;border-radius:8px;
+    background:linear-gradient(135deg, var(--accent), #A78BFA);
+    display:flex;align-items:center;justify-content:center;
+    box-shadow:0 0 0 1px #ffffff14, 0 8px 20px -6px var(--accent-soft);
+  }
+  .brand-mark svg{width:18px;height:18px;}
+  h1{
+    font-family:var(--display); font-size:20px; font-weight:600; margin:0;
+    letter-spacing:.2px;
+  }
+  header p{color:var(--muted); font-size:13px; margin:0; font-family:var(--mono);}
+
+  main{
+    position:relative; z-index:1; flex:1 1 auto; min-height:0;
+    max-width:1280px; width:100%; margin:0 auto;
+    padding:8px 32px 20px;
+    display:grid;
+    grid-template-columns:1fr minmax(340px,400px);
+    gap:24px;
+    overflow:hidden;
+  }
+
+  /* LEFT: only this column scrolls */
+  .controls-col{
+    height:100%;
+    overflow-y:auto;
+    padding-right:10px;
+    display:flex;
+    flex-direction:column;
+    gap:20px;
+  }
+  .controls-col::-webkit-scrollbar{width:8px;}
+  .controls-col::-webkit-scrollbar-track{background:transparent;}
+  .controls-col::-webkit-scrollbar-thumb{background:var(--line); border-radius:8px;}
+  .controls-col::-webkit-scrollbar-thumb:hover{background:#3a3e4a;}
+
+  /* RIGHT: fixed, does not scroll with the page */
+  .preview-col{
+    height:100%;
+    overflow-y:auto;
+    display:flex;
+    flex-direction:column;
+    justify-content:center;
+    align-items:stretch;
+    gap:16px;
+  }
+
+  @media (max-width:900px){
+    body{height:auto; overflow:auto; display:block;}
+    main{grid-template-columns:1fr; padding:8px 18px 40px; overflow:visible; height:auto;}
+    header{padding:22px 18px 16px;}
+    .controls-col{height:auto; overflow:visible; padding-right:0;}
+    .preview-col{height:auto; overflow:visible;}
+  }
+
+  .panel{
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:var(--radius);
+    padding:24px;
+    flex-shrink:0;
+  }
+
+  .section-label{
+    font-family:var(--mono); font-size:11px; text-transform:uppercase;
+    letter-spacing:.12em; color:var(--accent); margin:0 0 12px;
+    display:flex; align-items:center; gap:8px;
+  }
+  .section-label::before{
+    content:''; width:6px;height:6px;border-radius:50%;background:var(--accent);
+    box-shadow:0 0 8px var(--accent);
+  }
+
+  .field{margin-bottom:18px;}
+  .field:last-child{margin-bottom:0;}
+  .field label{
+    display:block; font-size:12.5px; color:var(--muted); margin-bottom:7px;
+    font-weight:500;
+  }
+  textarea, input[type="text"], input[type="number"], select{
+    width:100%;
+    background:var(--panel-2);
+    border:1px solid var(--line);
+    color:var(--text);
+    border-radius:9px;
+    padding:11px 12px;
+    font-family:var(--mono);
+    font-size:13.5px;
+    outline:none;
+    transition:border-color .15s ease, box-shadow .15s ease;
+    resize:vertical;
+  }
+  textarea{min-height:78px; line-height:1.5;}
+  textarea:focus, input:focus, select:focus{
+    border-color:var(--accent);
+    box-shadow:0 0 0 3px var(--accent-soft);
+  }
+  select{font-family:var(--body); appearance:none; cursor:pointer;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%238B8F9A'><path d='M5 7l5 6 5-6z'/></svg>");
+    background-repeat:no-repeat; background-position:right 10px center;
+    padding-right:32px;
+  }
+
+  .data-type-tabs{
+    display:flex; gap:6px; margin-bottom:16px; flex-wrap:wrap;
+  }
+  .data-type-tabs button{
+    flex:1 1 auto;
+    background:var(--panel-2); border:1px solid var(--line);
+    color:var(--muted); font-family:var(--body); font-size:12.5px; font-weight:500;
+    padding:8px 10px; border-radius:8px; cursor:pointer;
+    transition:all .15s ease;
+    white-space:nowrap;
+  }
+  .data-type-tabs button.active{
+    background:var(--accent); border-color:var(--accent); color:#fff;
+  }
+  .data-type-tabs button:hover:not(.active){border-color:#454955; color:var(--text);}
+
+  .row2{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
+
+  .theme-grid{
+    display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:8px;
+  }
+  .theme-swatch{
+    border-radius:10px; border:1.5px solid var(--line); cursor:pointer;
+    padding:10px 8px 8px; text-align:left; background:var(--panel-2);
+    transition:border-color .15s ease, transform .1s ease;
+  }
+  .theme-swatch:hover{transform:translateY(-1px); border-color:#454955;}
+  .theme-swatch.active{border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft);}
+  .theme-swatch .dot-row{display:flex; gap:4px; margin-bottom:8px;}
+  .theme-swatch .dot{width:14px;height:14px;border-radius:4px;}
+  .theme-swatch span{font-size:11px; color:var(--muted); font-family:var(--body);}
+
+  .control-grid{display:grid; grid-template-columns:1fr 1fr; gap:14px;}
+  .color-field label{display:block; font-size:12px; color:var(--muted); margin-bottom:6px;}
+  .color-input-wrap{
+    display:flex; align-items:center; gap:8px;
+    background:var(--panel-2); border:1px solid var(--line); border-radius:8px;
+    padding:6px 8px;
+  }
+  .color-input-wrap input[type="color"]{
+    width:26px;height:26px;border:none;border-radius:6px;background:none;cursor:pointer;padding:0;
+  }
+  .color-input-wrap input[type="text"]{
+    border:none; background:none; padding:0; font-size:12px; width:100%;
+  }
+  .color-input-wrap input[type="text"]:focus{box-shadow:none;}
+
+  .toggle-row{display:flex; align-items:center; justify-content:space-between; margin:14px 0; gap:12px;}
+  .toggle-row label{font-size:12.5px; color:var(--muted); margin:0;}
+  .switch{position:relative; width:38px; height:22px; flex-shrink:0;}
+  .switch input{opacity:0; width:0; height:0;}
+  .slider{position:absolute; cursor:pointer; inset:0; background:var(--line); border-radius:22px; transition:.2s;}
+  .slider::before{position:absolute; content:''; height:16px; width:16px; left:3px; bottom:3px; background:#fff; border-radius:50%; transition:.2s;}
+  input:checked + .slider{background:var(--accent);}
+  input:checked + .slider::before{transform:translateX(16px);}
+
+  .checkbox-row{display:flex; align-items:flex-start; gap:9px; font-size:12px; color:var(--muted); margin-top:10px; line-height:1.5;}
+  .checkbox-row input{margin-top:2px;}
+
+  /* preview column */
+  .preview-panel{
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:var(--radius);
+    padding:24px;
+    display:flex; flex-direction:column; align-items:center; gap:16px;
+  }
+  .scan-target{
+    position:relative;
+    padding:26px;
+    border-radius:16px;
+    background:
+      linear-gradient(var(--line) 1px, transparent 1px) 0 0/22px 22px,
+      linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 0/22px 22px,
+      #0C0D11;
+    border:1px solid var(--line);
+    display:flex; align-items:center; justify-content:center;
+  }
+  .scan-target::before, .scan-target::after,
+  .scan-target .c2, .scan-target .c3{
+    content:''; position:absolute; width:20px; height:20px;
+    border:2px solid var(--mint); opacity:.8;
+  }
+  .scan-target::before{top:8px; left:8px; border-right:none; border-bottom:none;}
+  .scan-target::after{top:8px; right:8px; border-left:none; border-bottom:none;}
+  .scan-target .c2{bottom:8px; left:8px; border-right:none; border-top:none;}
+  .scan-target .c3{bottom:8px; right:8px; border-left:none; border-top:none;}
+  #qr-canvas-holder{
+    width:220px; height:220px; flex-shrink:0;
+    display:flex; align-items:center; justify-content:center;
+    background:#fff; border-radius:6px; overflow:hidden;
+  }
+  #qr-canvas-holder canvas, #qr-canvas-holder img, #qr-canvas-holder svg{
+    max-width:100%; max-height:100%;
+  }
+  .frame-caption{
+    margin-top:10px; text-align:center; font-family:var(--display); font-weight:700;
+    font-size:13px; letter-spacing:.06em; padding:6px 14px; border-radius:7px;
+    display:none;
+  }
+
+  .preview-meta{font-family:var(--mono); font-size:11.5px; color:var(--muted); text-align:center;}
+
+  .contrast-badge{
+    display:flex; align-items:center; gap:8px; padding:9px 12px; border-radius:9px;
+    background:var(--panel-2); border:1px solid var(--line); font-size:12px; width:100%;
+  }
+  .contrast-badge .dot{width:9px;height:9px;border-radius:50%; flex-shrink:0;}
+  .contrast-badge b{color:var(--text);}
+
+  .download-row{display:flex; gap:8px; flex-wrap:wrap; justify-content:center; width:100%;}
+  .btn{
+    border:none; border-radius:9px; padding:10px 14px; font-family:var(--body);
+    font-weight:600; font-size:12.5px; cursor:pointer; display:flex; align-items:center; gap:6px;
+    transition:transform .1s ease, opacity .15s ease;
+  }
+  .btn:hover{transform:translateY(-1px);}
+  .btn:active{transform:translateY(0);}
+  .btn-primary{background:var(--accent); color:#fff;}
+  .btn-ghost{background:var(--panel-2); color:var(--text); border:1px solid var(--line);}
+  .btn-ghost:hover{border-color:#454955;}
+  .btn-block{width:100%; justify-content:center;}
+  .svg-dl-wrap{position:relative;}
+  .svg-dl-menu{
+    display:none; position:absolute; bottom:calc(100% + 8px); left:50%; transform:translateX(-50%);
+    background:var(--panel-2); border:1px solid var(--line); border-radius:9px;
+    padding:6px; z-index:20; min-width:210px;
+    box-shadow:0 12px 28px -8px #000000aa;
+  }
+  .svg-dl-menu.open{display:block;}
+  .svg-dl-menu button{
+    display:block; width:100%; text-align:left; background:none; border:none;
+    color:var(--text); font-family:var(--body); font-size:12.5px; padding:9px 10px;
+    border-radius:6px; cursor:pointer;
+  }
+  .svg-dl-menu button:hover{background:var(--accent); color:#fff;}
+
+  footer{
+    text-align:center; color:var(--muted); font-size:11.5px; font-family:var(--mono);
+    padding:10px 0; position:relative; z-index:1; flex:0 0 auto;
+  }
+
+  input[type=range]{
+    -webkit-appearance:none; width:100%; height:4px; border-radius:2px;
+    background:var(--line); outline:none;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none; width:16px; height:16px; border-radius:50%;
+    background:var(--accent); cursor:pointer; border:2px solid #fff2;
+  }
+  .range-value{font-family:var(--mono); font-size:11px; color:var(--muted);}
+
+  .batch-results{
+    display:grid; grid-template-columns:repeat(auto-fill,minmax(84px,1fr)); gap:10px;
+    margin-top:14px; max-height:260px; overflow-y:auto; padding-right:4px;
+  }
+  .batch-item{
+    background:var(--panel-2); border:1px solid var(--line); border-radius:9px;
+    padding:8px; display:flex; flex-direction:column; align-items:center; gap:6px;
+  }
+  .batch-item img{width:56px; height:56px; background:#fff; border-radius:5px;}
+  .batch-item button{
+    font-size:10px; background:none; border:none; color:var(--accent); cursor:pointer; padding:0;
+  }
+  .batch-status{font-family:var(--mono); font-size:11.5px; color:var(--muted); margin-top:10px;}
+</style>
+</head>
+<body>
+
+<div class="grid-overlay"></div>
+
+<header>
+  <div class="brand">
+    <div class="brand-mark">
+      <svg viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="7" height="7" rx="1.5" stroke="#fff" stroke-width="2"/><rect x="14" y="3" width="7" height="7" rx="1.5" stroke="#fff" stroke-width="2"/><rect x="3" y="14" width="7" height="7" rx="1.5" stroke="#fff" stroke-width="2"/><path d="M14 14h3v3h-3zM19 14h2v2h-2zM14 19h2v2h-2zM19 19h2v2h-2z" fill="#fff"/></svg>
+    </div>
+    <h1>QR Studio</h1>
+  </div>
+  <p>encode anything · style it · ship it</p>
+</header>
+
+<main>
+  <!-- LEFT: ALL EDITABLE CONTROLS (scrollable) -->
+  <div class="controls-col">
+
+    <div class="panel">
+      <p class="section-label">01 — Data</p>
+      <div class="data-type-tabs" id="typeTabs">
+        <button data-type="url" class="active">URL</button>
+        <button data-type="text">Text</button>
+        <button data-type="wifi">Wi-Fi</button>
+        <button data-type="email">Email</button>
+        <button data-type="phone">Phone</button>
+        <button data-type="vcard">vCard</button>
+      </div>
+      <div id="fieldsContainer"></div>
+    </div>
+
+    <div class="panel">
+      <p class="section-label">02 — Theme presets</p>
+      <div class="theme-grid" id="themeGrid"></div>
+      <div class="toggle-row" style="margin-top:2px; margin-bottom:0;">
+        <label>Custom colors below override the theme</label>
+      </div>
+    </div>
+
+    <div class="panel">
+      <p class="section-label">03 — Style</p>
+
+      <div class="field">
+        <label>Dot style</label>
+        <select id="dotsType">
+          <option value="square">Square</option>
+          <option value="dots" selected>Dots</option>
+          <option value="rounded">Rounded</option>
+          <option value="extra-rounded">Extra rounded</option>
+          <option value="classy">Classy</option>
+          <option value="classy-rounded">Classy rounded</option>
+        </select>
+      </div>
+
+      <div class="row2">
+        <div class="field">
+          <label>Corner squares</label>
+          <select id="cornersSquareType">
+            <option value="square">Square</option>
+            <option value="dot">Dot</option>
+            <option value="extra-rounded" selected>Extra rounded</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Corner dots</label>
+          <select id="cornersDotType">
+            <option value="square">Square</option>
+            <option value="dot" selected>Dot</option>
+          </select>
+        </div>
+      </div>
+
+      <p class="section-label" style="margin-top:20px;">Color</p>
+      <div class="control-grid">
+        <div class="color-field">
+          <label>Foreground</label>
+          <div class="color-input-wrap">
+            <input type="color" id="fgColorPicker" value="#6E5BFF">
+            <input type="text" id="fgColorText" value="#6E5BFF">
+          </div>
+        </div>
+        <div class="color-field">
+          <label>Background</label>
+          <div class="color-input-wrap">
+            <input type="color" id="bgColorPicker" value="#0F1115">
+            <input type="text" id="bgColorText" value="#0F1115">
+          </div>
+        </div>
+      </div>
+
+      <div class="toggle-row">
+        <label>Use gradient foreground</label>
+        <label class="switch"><input type="checkbox" id="gradientToggle"><span class="slider"></span></label>
+      </div>
+      <div class="row2" id="gradientFields" style="display:none;">
+        <div class="color-field">
+          <label>Gradient start</label>
+          <div class="color-input-wrap">
+            <input type="color" id="grad1" value="#6E5BFF">
+            <input type="text" id="grad1Text" value="#6E5BFF">
+          </div>
+        </div>
+        <div class="color-field">
+          <label>Gradient end</label>
+          <div class="color-input-wrap">
+            <input type="color" id="grad2" value="#00D9A3">
+            <input type="text" id="grad2Text" value="#00D9A3">
+          </div>
+        </div>
+      </div>
+
+      <div class="field" style="margin-top:18px;">
+        <label>Error correction <span class="range-value" id="ecLabel">Q — balanced</span></label>
+        <select id="errorCorrection">
+          <option value="L">L — low (7%)</option>
+          <option value="M">M — medium (15%)</option>
+          <option value="Q" selected>Q — quartile (25%)</option>
+          <option value="H">H — high (30%) recommended with logo</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label>Center logo (optional)</label>
+        <input type="text" id="logoUrl" placeholder="Paste an image URL, or upload below">
+        <input type="file" id="logoUpload" accept="image/*" style="margin-top:8px; font-size:12px; color:var(--muted);">
+        <div style="font-family:var(--mono); font-size:11px; color:var(--muted); margin-top:6px; line-height:1.5;">
+          uploading a file is more reliable than pasting a URL — most sites block cross-origin loading. clear the field to remove the logo.
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <p class="section-label">04 — Frame &amp; call-to-action</p>
+      <div class="toggle-row">
+        <label>Add a "scan me" frame around the code</label>
+        <label class="switch"><input type="checkbox" id="frameToggle"><span class="slider"></span></label>
+      </div>
+      <div id="frameFields" style="display:none;">
+        <div class="field">
+          <label>Caption text</label>
+          <input type="text" id="frameText" placeholder="SCAN ME" value="SCAN ME">
+        </div>
+        <div class="field" style="margin-bottom:0;">
+          <label>Caption position</label>
+          <select id="framePosition">
+            <option value="bottom" selected>Below the code</option>
+            <option value="top">Above the code</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <p class="section-label">05 — Batch generation</p>
+      <div class="field">
+        <label>One value per line — URLs, text, or any raw data. Uses the style set above.</label>
+        <textarea id="batchInput" placeholder="https://example.com/a&#10;https://example.com/b&#10;https://example.com/c"></textarea>
+      </div>
+      <div class="field" style="margin-bottom:14px;">
+        <label>Formats to include in the ZIP</label>
+        <select id="batchFormat">
+          <option value="all" selected>All formats (PNG + JPEG + SVG)</option>
+          <option value="png">PNG only</option>
+          <option value="jpeg">JPEG only</option>
+          <option value="svg">SVG only</option>
+        </select>
+      </div>
+      <div class="download-row">
+        <button class="btn btn-primary btn-block" id="batchGenerate">Generate batch</button>
+      </div>
+      <div class="batch-status" id="batchStatus"></div>
+      <div class="batch-results" id="batchResults"></div>
+      <div class="download-row" id="batchZipRow" style="display:none; margin-top:12px;">
+        <button class="btn btn-ghost btn-block" id="batchZip">Download all as ZIP</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT: QR PREVIEW (fixed, independent of left scroll) -->
+  <div class="preview-col">
+    <div class="preview-panel">
+      <div class="scan-target"><span class="c2"></span><span class="c3"></span>
+        <div id="qr-canvas-holder"></div>
+      </div>
+      <div class="frame-caption" id="frameCaptionPreview">SCAN ME</div>
+      <div class="preview-meta" id="previewMeta">encoding: (empty) · ~0 bytes</div>
+
+      <div class="contrast-badge" id="contrastBadge">
+        <span class="dot" style="background:var(--mint);"></span>
+        <span>Contrast <b id="contrastRatioVal">—</b> — <span id="contrastMsg">checking…</span></span>
+      </div>
+
+      <div class="download-row">
+        <button class="btn btn-primary" id="dlPng">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v13m0 0l-4-4m4 4l4-4M5 21h14"/></svg>
+          PNG
+        </button>
+        <div class="svg-dl-wrap">
+          <button class="btn btn-ghost" id="dlSvg" type="button">
+            SVG
+            <svg width="10" height="10" viewBox="0 0 20 20" fill="currentColor"><path d="M5 7l5 6 5-6z"/></svg>
+          </button>
+          <div class="svg-dl-menu" id="svgDlMenu">
+            <button type="button" data-bg="with">With background</button>
+            <button type="button" data-bg="transparent">Without background (transparent)</button>
+          </div>
+        </div>
+        <button class="btn btn-ghost" id="dlJpeg">JPEG</button>
+        <button class="btn btn-ghost" id="dlPdf">PDF</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer>QR Studio — runs entirely in your browser, no data leaves your device. · Built by <a href="https://github.com/the-zoomeee" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none;">@the-zoomeee</a></footer>
+
+<script>
+/* ---------------------------------------------------------
+   1. DATA TYPE FORMS
+--------------------------------------------------------- */
+const fieldsContainer = document.getElementById('fieldsContainer');
+const typeTabs = document.getElementById('typeTabs');
+let currentType = 'url';
+
+const fieldTemplates = {
+  url: () => `
+    <div class="field">
+      <label>Destination URL</label>
+      <input type="text" id="d_url" placeholder="https://xyz.com" value="https://xyz.com">
+    </div>`,
+  text: () => `
+    <div class="field">
+      <label>Plain text</label>
+      <textarea id="d_text" placeholder="Type anything you want encoded...">Hello from QR Studio!</textarea>
+    </div>`,
+  wifi: () => `
+    <div class="field"><label>Network name (SSID)</label><input type="text" id="d_ssid" placeholder="MyHomeWiFi"></div>
+    <div class="field"><label>Password</label><input type="text" id="d_pass" placeholder="••••••••"></div>
+    <div class="field"><label>Encryption</label>
+      <select id="d_enc"><option value="WPA">WPA/WPA2</option><option value="WEP">WEP</option><option value="nopass">None (open network)</option></select>
+    </div>`,
+  email: () => `
+    <div class="field"><label>Recipient email</label><input type="text" id="d_email" placeholder="hello@example.com"></div>
+    <div class="field"><label>Subject</label><input type="text" id="d_subject" placeholder="Subject line"></div>
+    <div class="field"><label>Body</label><textarea id="d_body" placeholder="Message body..."></textarea></div>`,
+  phone: () => `
+    <div class="field">
+      <label>Phone number</label>
+      <input type="text" id="d_phone" placeholder="+1 555 123 4567">
+      <div style="font-family:var(--mono); font-size:11px; color:var(--muted); margin-top:6px;">
+        spaces/dashes are stripped automatically — encoded as <span id="phonePreview">tel:</span>
+      </div>
+    </div>`,
+  vcard: () => `
+    <div class="row2">
+      <div class="field"><label>First name</label><input type="text" id="d_fn" placeholder="Ada"></div>
+      <div class="field"><label>Last name</label><input type="text" id="d_ln" placeholder="Lovelace"></div>
+    </div>
+    <div class="field"><label>Phone</label><input type="text" id="d_vphone" placeholder="+1 555 123 4567"></div>
+    <div class="field"><label>Email</label><input type="text" id="d_vemail" placeholder="ada@example.com"></div>
+    <div class="field" style="margin-bottom:0;"><label>Organization</label><input type="text" id="d_org" placeholder="Analytical Engines Ltd."></div>`
+};
+
+function renderFields(type){
+  fieldsContainer.innerHTML = fieldTemplates[type]();
+  fieldsContainer.querySelectorAll('input, textarea, select').forEach(el=>{
+    el.addEventListener('input', scheduleUpdate);
+    el.addEventListener('change', scheduleUpdate);
+  });
+}
+
+typeTabs.querySelectorAll('button').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    typeTabs.querySelectorAll('button').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    currentType = btn.dataset.type;
+    renderFields(currentType);
+    scheduleUpdate();
+  });
+});
+
+function cleanPhone(raw){
+  return raw.trim().replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '');
+}
+
+function buildEncodedString(){
+  switch(currentType){
+    case 'url': return document.getElementById('d_url').value.trim() || 'https://xyz.com';
+    case 'text': return document.getElementById('d_text').value || ' ';
+    case 'wifi': {
+      const ssid = document.getElementById('d_ssid').value;
+      const pass = document.getElementById('d_pass').value;
+      const enc = document.getElementById('d_enc').value;
+      return `WIFI:T:${enc};S:${ssid};P:${pass};;`;
+    }
+    case 'email': {
+      const to = document.getElementById('d_email').value;
+      const subj = encodeURIComponent(document.getElementById('d_subject').value);
+      const body = encodeURIComponent(document.getElementById('d_body').value);
+      return `mailto:${to}?subject=${subj}&body=${body}`;
+    }
+    case 'phone': {
+      const cleaned = cleanPhone(document.getElementById('d_phone').value);
+      const preview = document.getElementById('phonePreview');
+      if(preview) preview.textContent = `tel:${cleaned}`;
+      return `tel:${cleaned}`;
+    }
+    case 'vcard': {
+      const fn = document.getElementById('d_fn').value;
+      const ln = document.getElementById('d_ln').value;
+      const phone = cleanPhone(document.getElementById('d_vphone').value);
+      const email = document.getElementById('d_vemail').value;
+      const org = document.getElementById('d_org').value;
+      return `BEGIN:VCARD\nVERSION:3.0\nN:${ln};${fn}\nFN:${fn} ${ln}\nORG:${org}\nTEL:${phone}\nEMAIL:${email}\nEND:VCARD`;
+    }
+    default: return ' ';
+  }
+}
+
+/* ---------------------------------------------------------
+   2. THEME PRESETS
+--------------------------------------------------------- */
+const themes = [
+  { name:'Studio Violet', fg:'#6E5BFF', bg:'#0F1115', dots:'dots', corner:'extra-rounded' },
+  { name:'Mint Terminal', fg:'#00D9A3', bg:'#0B1210', dots:'square', corner:'square' },
+  { name:'Sunset Print',  fg:'#FF6B4A', bg:'#FFF8F1', dots:'rounded', corner:'extra-rounded' },
+  { name:'Classic Ink',   fg:'#111111', bg:'#FFFFFF', dots:'square', corner:'square' },
+  { name:'Neon Grid',     fg:'#39FF88', bg:'#050505', dots:'classy-rounded', corner:'dot' },
+  { name:'Rose Paper',    fg:'#B23A5C', bg:'#FFF1F4', dots:'extra-rounded', corner:'extra-rounded' },
+];
+
+const themeGrid = document.getElementById('themeGrid');
+themes.forEach((t, i)=>{
+  const el = document.createElement('button');
+  el.className = 'theme-swatch' + (i===0?' active':'');
+  el.type = 'button';
+  el.innerHTML = `<div class="dot-row">
+      <span class="dot" style="background:${t.fg}"></span>
+      <span class="dot" style="background:${t.bg}; border:1px solid #ffffff22;"></span>
+    </div><span>${t.name}</span>`;
+  el.addEventListener('click', ()=>{
+    themeGrid.querySelectorAll('.theme-swatch').forEach(s=>s.classList.remove('active'));
+    el.classList.add('active');
+    applyTheme(t);
+  });
+  themeGrid.appendChild(el);
+});
+
+function applyTheme(t){
+  document.getElementById('fgColorPicker').value = t.fg;
+  document.getElementById('fgColorText').value = t.fg;
+  document.getElementById('bgColorPicker').value = t.bg;
+  document.getElementById('bgColorText').value = t.bg;
+  document.getElementById('dotsType').value = t.dots;
+  document.getElementById('cornersSquareType').value = t.corner;
+  document.getElementById('gradientToggle').checked = false;
+  document.getElementById('gradientFields').style.display = 'none';
+  scheduleUpdate();
+}
+
+/* ---------------------------------------------------------
+   3. COLOR INPUT SYNC
+--------------------------------------------------------- */
+function syncColorPair(pickerId, textId){
+  const picker = document.getElementById(pickerId);
+  const text = document.getElementById(textId);
+  picker.addEventListener('input', ()=>{ text.value = picker.value; scheduleUpdate(); });
+  text.addEventListener('input', ()=>{
+    if(/^#([0-9A-F]{3}){1,2}$/i.test(text.value)){ picker.value = text.value; }
+    scheduleUpdate();
+  });
+}
+syncColorPair('fgColorPicker','fgColorText');
+syncColorPair('bgColorPicker','bgColorText');
+syncColorPair('grad1','grad1Text');
+syncColorPair('grad2','grad2Text');
+
+document.getElementById('gradientToggle').addEventListener('change', (e)=>{
+  document.getElementById('gradientFields').style.display = e.target.checked ? 'grid' : 'none';
+  scheduleUpdate();
+});
+
+document.getElementById('frameToggle').addEventListener('change', (e)=>{
+  document.getElementById('frameFields').style.display = e.target.checked ? 'block' : 'none';
+  scheduleUpdate();
+});
+document.getElementById('frameText').addEventListener('input', scheduleUpdate);
+document.getElementById('framePosition').addEventListener('change', scheduleUpdate);
+
+/* ---------------------------------------------------------
+   4. CONTRAST / SCANNABILITY CHECK
+--------------------------------------------------------- */
+function hexToRgb(hex){
+  hex = hex.replace('#','');
+  if(hex.length === 3) hex = hex.split('').map(c=>c+c).join('');
+  const num = parseInt(hex, 16);
+  return { r:(num>>16)&255, g:(num>>8)&255, b:num&255 };
+}
+function relLuminance({r,g,b}){
+  const a = [r,g,b].map(v=>{
+    v /= 255;
+    return v <= 0.03928 ? v/12.92 : Math.pow((v+0.055)/1.055, 2.4);
+  });
+  return 0.2126*a[0] + 0.7152*a[1] + 0.0722*a[2];
+}
+function contrastRatio(hex1, hex2){
+  const L1 = relLuminance(hexToRgb(hex1));
+  const L2 = relLuminance(hexToRgb(hex2));
+  const bright = Math.max(L1,L2), dark = Math.min(L1,L2);
+  return (bright + 0.05) / (dark + 0.05);
+}
+function updateContrastBadge(){
+  const useGradient = document.getElementById('gradientToggle').checked;
+  const fg = useGradient ? document.getElementById('grad1').value : document.getElementById('fgColorPicker').value;
+  const bg = document.getElementById('bgColorPicker').value;
+  const ratio = contrastRatio(fg, bg);
+  const badge = document.getElementById('contrastBadge');
+  const dot = badge.querySelector('.dot');
+  const ratioVal = document.getElementById('contrastRatioVal');
+  const msg = document.getElementById('contrastMsg');
+  ratioVal.textContent = ratio.toFixed(1) + ':1';
+  if(ratio >= 4.5){
+    dot.style.background = 'var(--mint)';
+    msg.textContent = 'high contrast, should scan reliably';
+  } else if(ratio >= 3){
+    dot.style.background = 'var(--warn)';
+    msg.textContent = 'moderate — test a real scan before printing';
+  } else {
+    dot.style.background = 'var(--danger)';
+    msg.textContent = 'low contrast, may not scan reliably';
+  }
+}
+
+/* ---------------------------------------------------------
+   5. QR ENGINE
+--------------------------------------------------------- */
+const holder = document.getElementById('qr-canvas-holder');
+
+renderFields(currentType);
+
+let updateTimer = null;
+function scheduleUpdate(){
+  clearTimeout(updateTimer);
+  updateTimer = setTimeout(updateQR, 120);
+}
+
+function currentColorOption(){
+  const useGradient = document.getElementById('gradientToggle').checked;
+  if(useGradient){
+    return {
+      gradient: {
+        type: 'linear',
+        rotation: Math.PI / 4,
+        colorStops: [
+          { offset: 0, color: document.getElementById('grad1').value },
+          { offset: 1, color: document.getElementById('grad2').value }
+        ]
+      }
+    };
+  }
+  return { color: document.getElementById('fgColorPicker').value };
+}
+
+let lastQROptions = null;
+
+// Fixed generation resolution — kept high for crisp exports/prints;
+// the preview box scales it down to fit visually via CSS (max-width/height:100%).
+const QR_SIZE = 400;
+const QR_MARGIN = 8;
+
+function buildQROptions(dataOverride, transparentBg){
+  const data = dataOverride !== undefined ? dataOverride : buildEncodedString();
+  const size = QR_SIZE;
+  const margin = QR_MARGIN;
+  const logoUrl = document.getElementById('logoUrl').value.trim();
+  const ec = document.getElementById('errorCorrection').value;
+  const colorOpt = currentColorOption();
+  const bg = transparentBg ? 'transparent' : document.getElementById('bgColorPicker').value;
+
+  const options = {
+    width: size,
+    height: size,
+    type: 'svg',
+    data: data,
+    margin: margin,
+    qrOptions: { errorCorrectionLevel: ec },
+    dotsOptions: Object.assign({ type: document.getElementById('dotsType').value }, colorOpt),
+    cornersSquareOptions: Object.assign({ type: document.getElementById('cornersSquareType').value }, colorOpt),
+    cornersDotOptions: Object.assign({ type: document.getElementById('cornersDotType').value }, colorOpt),
+    backgroundOptions: { color: bg },
+  };
+  if(logoUrl){
+    options.image = logoUrl;
+    const isDataUrl = logoUrl.startsWith('data:');
+    options.imageOptions = {
+      margin: 4,
+      imageSize: 0.22,
+      hideBackgroundDots: true,
+      ...(isDataUrl ? {} : { crossOrigin: 'anonymous' })
+    };
+  } else {
+    options.image = '';
+  }
+  return options;
+}
+
+function updateQR(){
+  const ecSelect = document.getElementById('errorCorrection');
+  const logoUrl = document.getElementById('logoUrl').value.trim();
+
+  // A logo covers part of the code, so it needs the highest error-correction
+  // level to stay scannable. Remember the user's manual choice and restore it
+  // if the logo is removed.
+  if(logoUrl && ecSelect.value !== 'H'){
+    if(!ecSelect.dataset.savedValue) ecSelect.dataset.savedValue = ecSelect.value;
+    ecSelect.value = 'H';
+  } else if(!logoUrl && ecSelect.dataset.savedValue){
+    ecSelect.value = ecSelect.dataset.savedValue;
+    delete ecSelect.dataset.savedValue;
+  }
+
+  const options = buildQROptions();
+  lastQROptions = options;
+  const renderToken = ++latestRenderToken;
+
+  getStyledQrCanvas(options).then(canvas=>{
+    if(renderToken !== latestRenderToken) return; // a newer render started; drop this one
+    holder.innerHTML = '';
+    holder.appendChild(canvas);
+  });
+
+  const ecLabels = {L:'low (7%)', M:'medium (15%)', Q:'quartile (25%)', H:'high (30%)'};
+  document.getElementById('ecLabel').textContent = ecSelect.value + ' — ' + ecLabels[ecSelect.value];
+
+  const bytes = new TextEncoder().encode(options.data).length;
+  document.getElementById('previewMeta').textContent =
+    `encoding: ${currentType.toUpperCase()} · ~${bytes} bytes`;
+
+  // frame/CTA preview — position the caption directly next to the QR code
+  // itself (not via flex `order`, which was pushing it past the meta/buttons
+  // below since those default to order:0 too).
+  const frameOn = document.getElementById('frameToggle').checked;
+  const caption = document.getElementById('frameCaptionPreview');
+  const scanTarget = document.querySelector('.scan-target');
+  if(frameOn){
+    const text = document.getElementById('frameText').value || 'SCAN ME';
+    const fg = document.getElementById('fgColorPicker').value;
+    caption.textContent = text.toUpperCase();
+    caption.style.display = 'block';
+    caption.style.background = fg;
+    caption.style.color = relLuminance(hexToRgb(fg)) > 0.5 ? '#111' : '#fff';
+    const position = document.getElementById('framePosition').value;
+    if(position === 'top'){
+      scanTarget.parentElement.insertBefore(caption, scanTarget);
+    } else {
+      scanTarget.parentElement.insertBefore(caption, scanTarget.nextSibling);
+    }
+  } else {
+    caption.style.display = 'none';
+  }
+
+  updateContrastBadge();
+}
+let latestRenderToken = 0;
+
+document.getElementById('logoUpload').addEventListener('change', (e)=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev)=>{
+    document.getElementById('logoUrl').value = ev.target.result;
+    scheduleUpdate();
+  };
+  reader.readAsDataURL(file);
+});
+
+['dotsType','cornersSquareType','cornersDotType','errorCorrection','logoUrl']
+  .forEach(id => document.getElementById(id).addEventListener('input', scheduleUpdate));
+
+updateQR();
+
+/* ---------------------------------------------------------
+   7. EXPORT HELPERS (frame compositing + transparent bg)
+--------------------------------------------------------- */
+function blobToImage(blob){
+  return new Promise(async (resolve)=>{
+    const dataUrl = await blobToDataURL(blob);
+    const img = new Image();
+    img.onload = ()=> resolve(img);
+    img.src = dataUrl;
+  });
+}
+
+// Used for inline <img> previews and for loading a blob as a drawable Image:
+// this hosted environment blocks blob: URLs as image sources (shows a
+// broken-image icon / never fires onload) even though blob: links still work
+// fine for downloads. data: URLs render reliably instead.
+function blobToDataURL(blob){
+  return new Promise((resolve)=>{
+    const reader = new FileReader();
+    reader.onload = ()=> resolve(reader.result);
+    reader.readAsDataURL(blob);
+  });
+}
+
+function roundRectPath(ctx, x, y, w, h, r){
+  ctx.beginPath();
+  ctx.moveTo(x+r, y);
+  ctx.arcTo(x+w, y, x+w, y+h, r);
+  ctx.arcTo(x+w, y+h, x, y+h, r);
+  ctx.arcTo(x, y+h, x, y, r);
+  ctx.arcTo(x, y, x+w, y, r);
+  ctx.closePath();
+}
+
+// The QR library sometimes leaves an uneven quiet zone (e.g. more empty
+// space on the bottom/right than top/left) due to integer rounding when it
+// divides the pixel size by the module count. Rather than fight that math,
+// we detect the actual drawn content by scanning pixels for anything that
+// isn't the background color, then redraw it re-centered on a fresh canvas
+// of the same size. This fixes centering regardless of data length, size,
+// or style — the same way for the preview and every exported format.
+function trimAndCenterCanvas(sourceCanvas, size, bgColorHex){
+  const ctx = sourceCanvas.getContext('2d');
+  let imgData;
+  try { imgData = ctx.getImageData(0, 0, size, size); }
+  catch(e){ return sourceCanvas; }
+
+  const d = imgData.data;
+  const isTransparentBg = !bgColorHex || bgColorHex === 'transparent';
+  const bgRGB = isTransparentBg ? null : hexToRgb(bgColorHex);
+  const tol = 12;
+
+  let minX = size, minY = size, maxX = -1, maxY = -1;
+  for(let y = 0; y < size; y++){
+    const rowBase = y * size * 4;
+    for(let x = 0; x < size; x++){
+      const idx = rowBase + x * 4;
+      const a = d[idx+3];
+      if(a < 10) continue; // fully transparent pixel — not content
+      let isBg = false;
+      if(bgRGB){
+        isBg = Math.abs(d[idx]-bgRGB.r) <= tol && Math.abs(d[idx+1]-bgRGB.g) <= tol && Math.abs(d[idx+2]-bgRGB.b) <= tol;
+      }
+      if(!isBg){
+        if(x < minX) minX = x;
+        if(x > maxX) maxX = x;
+        if(y < minY) minY = y;
+        if(y > maxY) maxY = y;
+      }
+    }
+  }
+
+  if(maxX < minX || maxY < minY) return sourceCanvas; // nothing detected — bail out safely
+
+  const contentW = maxX - minX + 1;
+  const contentH = maxY - minY + 1;
+  const dx = Math.round((size - contentW) / 2) - minX;
+  const dy = Math.round((size - contentH) / 2) - minY;
+  if(dx === 0 && dy === 0) return sourceCanvas; // already centered
+
+  const out = document.createElement('canvas');
+  out.width = size;
+  out.height = size;
+  const octx = out.getContext('2d');
+  if(bgRGB){
+    octx.fillStyle = bgColorHex;
+    octx.fillRect(0, 0, size, size);
+  }
+  octx.drawImage(sourceCanvas, dx, dy);
+  return out;
+}
+
+// Same idea as trimAndCenterCanvas, but for the native vector SVG export —
+// keeps the file truly vector instead of rasterizing it. Wraps everything
+// except the full-size background rect in a <g>, measures its real bounding
+// box, and nudges it to be centered.
+function centerSvgElement(svgEl, size){
+  const children = Array.from(svgEl.children);
+  if(!children.length) return;
+
+  let bg = null;
+  const rest = [];
+  children.forEach(el=>{
+    if(!bg && el.tagName && el.tagName.toLowerCase() === 'rect'){
+      const w = parseFloat(el.getAttribute('width'));
+      const h = parseFloat(el.getAttribute('height'));
+      if(Math.abs(w-size) < 2 && Math.abs(h-size) < 2){ bg = el; return; }
+    }
+    rest.push(el);
+  });
+  if(!rest.length) return;
+
+  const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  rest.forEach(el => g.appendChild(el));
+  svgEl.appendChild(g);
+
+  let bbox;
+  try { bbox = g.getBBox(); } catch(e){ return; }
+  if(!bbox || !isFinite(bbox.width) || bbox.width === 0) return;
+
+  const dx = (size - bbox.width) / 2 - bbox.x;
+  const dy = (size - bbox.height) / 2 - bbox.y;
+  g.setAttribute('transform', `translate(${dx.toFixed(3)}, ${dy.toFixed(3)})`);
+}
+
+function centerSvgString(svgString, size){
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(svgString, 'image/svg+xml');
+  const svgEl = doc.documentElement;
+
+  // getBBox() needs the element rendered somewhere, so attach it off-screen.
+  const temp = document.createElement('div');
+  temp.style.cssText = 'position:absolute; left:-99999px; top:-99999px; width:0; height:0; overflow:hidden;';
+  document.body.appendChild(temp);
+  temp.appendChild(svgEl);
+
+  centerSvgElement(svgEl, size);
+  const serialized = new XMLSerializer().serializeToString(svgEl);
+  document.body.removeChild(temp);
+  return serialized;
+}
+
+// Builds the actual pixel-perfect, centered QR as a <canvas> — used by the
+// live preview and every raster export (PNG/JPEG/PDF/batch) so they all
+// look and behave identically.
+async function getStyledQrCanvas(options){
+  const size = options.width;
+  const bg = options.backgroundOptions ? options.backgroundOptions.color : '#ffffff';
+  const inst = new QRCodeStyling(Object.assign({}, options, { type: 'canvas' }));
+  const rawBlob = await inst.getRawData('png');
+  const img = await blobToImage(rawBlob);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img, 0, 0, size, size);
+
+  return trimAndCenterCanvas(canvas, size, bg);
+}
+
+async function buildCompositeCanvas(transparentBg){
+  const options = lastQROptions || buildQROptions();
+  const size = options.width;
+  const qrCanvas = await getStyledQrCanvas(
+    transparentBg ? Object.assign({}, options, { backgroundOptions: { color: 'transparent' } }) : options
+  );
+
+  const frameOn = document.getElementById('frameToggle').checked;
+  const padding = frameOn ? 26 : 0;
+  const labelHeight = frameOn ? 50 : 0;
+  const position = document.getElementById('framePosition').value;
+  const text = (document.getElementById('frameText').value || 'SCAN ME').toUpperCase();
+  const fg = document.getElementById('fgColorPicker').value;
+  const bg = document.getElementById('bgColorPicker').value;
+
+  const canvasW = size + padding*2;
+  const canvasH = size + padding*2 + labelHeight;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvasW;
+  canvas.height = canvasH;
+  const ctx = canvas.getContext('2d');
+
+  if(!transparentBg){
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, canvasW, canvasH);
+  }
+
+  const qrY = (frameOn && position === 'top') ? padding + labelHeight : padding;
+  ctx.drawImage(qrCanvas, padding, qrY, size, size);
+
+  if(frameOn){
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = fg;
+    roundRectPath(ctx, 3, 3, canvasW-6, canvasH-6, 18);
+    ctx.stroke();
+
+    const labelY = position === 'top' ? 3 : canvasH - labelHeight + 4;
+    ctx.fillStyle = fg;
+    roundRectPath(ctx, 3, labelY, canvasW-6, labelHeight-8, 12);
+    ctx.fill();
+
+    ctx.fillStyle = relLuminance(hexToRgb(fg)) > 0.5 ? '#111111' : '#ffffff';
+    ctx.font = "700 16px 'Space Grotesk', sans-serif";
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, canvasW/2, labelY + (labelHeight-8)/2);
+  }
+
+  return canvas;
+}
+
+function triggerDownload(url, filename){
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+/* ---------------------------------------------------------
+   8. DOWNLOADS
+--------------------------------------------------------- */
+document.getElementById('dlPng').addEventListener('click', async ()=>{
+  const canvas = await buildCompositeCanvas(false);
+  triggerDownload(canvas.toDataURL('image/png'), 'qr-code.png');
+});
+
+document.getElementById('dlJpeg').addEventListener('click', async ()=>{
+  const canvas = await buildCompositeCanvas(false); // JPEG has no transparency
+  triggerDownload(canvas.toDataURL('image/jpeg', 0.95), 'qr-code.jpeg');
+});
+
+document.getElementById('dlPdf').addEventListener('click', async ()=>{
+  const canvas = await buildCompositeCanvas(false);
+  const { jsPDF } = window.jspdf;
+  const pdf = new jsPDF({
+    orientation: 'portrait',
+    unit: 'pt',
+    format: [canvas.width, canvas.height]
+  });
+  pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, canvas.width, canvas.height);
+  pdf.save('qr-code.pdf');
+});
+
+async function downloadSvg(transparentBg){
+  const frameOn = document.getElementById('frameToggle').checked;
+
+  if(!frameOn){
+    // Native vector export — respects the with/without background choice,
+    // and gets the same content-centering fix as the raster exports.
+    const options = buildQROptions(undefined, transparentBg);
+    const exportQR = new QRCodeStyling(options);
+    const blob = await exportQR.getRawData('svg');
+    const rawSvgText = await blob.text();
+    const centeredSvgText = centerSvgString(rawSvgText, options.width);
+    const centeredBlob = new Blob([centeredSvgText], { type: 'image/svg+xml' });
+    triggerDownload(URL.createObjectURL(centeredBlob), 'qr-code.svg');
+    return;
+  }
+
+  // With a frame, compose on canvas (adds the caption bar) and wrap as SVG.
+  const canvas = await buildCompositeCanvas(transparentBg);
+  const dataUrl = canvas.toDataURL('image/png');
+  const svgString = `<svg xmlns="http://www.w3.org/2000/svg" width="${canvas.width}" height="${canvas.height}" viewBox="0 0 ${canvas.width} ${canvas.height}"><image href="${dataUrl}" width="${canvas.width}" height="${canvas.height}"/></svg>`;
+  const blob = new Blob([svgString], { type: 'image/svg+xml' });
+  triggerDownload(URL.createObjectURL(blob), 'qr-code.svg');
+}
+
+const svgMenu = document.getElementById('svgDlMenu');
+document.getElementById('dlSvg').addEventListener('click', (e)=>{
+  e.stopPropagation();
+  svgMenu.classList.toggle('open');
+});
+svgMenu.querySelectorAll('button').forEach(btn=>{
+  btn.addEventListener('click', (e)=>{
+    e.stopPropagation();
+    svgMenu.classList.remove('open');
+    downloadSvg(btn.dataset.bg === 'transparent');
+  });
+});
+document.addEventListener('click', ()=> svgMenu.classList.remove('open'));
+
+/* ---------------------------------------------------------
+   9. BATCH GENERATION
+--------------------------------------------------------- */
+let batchBlobs = []; // { name, blob } for every file that will go in the ZIP
+
+function slugify(str){
+  return str.replace(/^https?:\/\//,'').replace(/[^a-z0-9]+/gi,'-').replace(/^-+|-+$/g,'').slice(0,40) || 'qr';
+}
+
+document.getElementById('batchGenerate').addEventListener('click', async ()=>{
+  const lines = document.getElementById('batchInput').value
+    .split('\n').map(l=>l.trim()).filter(Boolean);
+  const status = document.getElementById('batchStatus');
+  const results = document.getElementById('batchResults');
+  const zipRow = document.getElementById('batchZipRow');
+  const formatChoice = document.getElementById('batchFormat').value;
+  const formats = formatChoice === 'all' ? ['png','jpeg','svg'] : [formatChoice];
+
+  results.innerHTML = '';
+  batchBlobs = [];
+  zipRow.style.display = 'none';
+
+  if(lines.length === 0){
+    status.textContent = 'Paste at least one line of data first.';
+    return;
+  }
+
+  const baseOptions = buildQROptions();
+  status.textContent = `Generating 0 / ${lines.length}…`;
+
+  for(let i=0; i<lines.length; i++){
+    const line = lines[i];
+    const slug = slugify(line);
+
+    try {
+      // Always build a centered PNG canvas first — this is what powers the
+      // on-screen thumbnail, so the preview works no matter which export
+      // formats are selected below.
+      const qrCanvas = await getStyledQrCanvas(Object.assign({}, baseOptions, { data: line }));
+      const thumbUrl = qrCanvas.toDataURL('image/png');
+
+      const itemFiles = []; // files for this line, for the individual download button
+
+      if(formats.includes('png')){
+        const pngBlob = await new Promise(res => qrCanvas.toBlob(res, 'image/png'));
+        const name = `${i+1}-${slug}.png`;
+        batchBlobs.push({ name, blob: pngBlob });
+        itemFiles.push({ name, blob: pngBlob });
+      }
+      if(formats.includes('jpeg')){
+        const jpegBlob = await new Promise(res => qrCanvas.toBlob(res, 'image/jpeg', 0.95));
+        const name = `${i+1}-${slug}.jpeg`;
+        batchBlobs.push({ name, blob: jpegBlob });
+        itemFiles.push({ name, blob: jpegBlob });
+      }
+      if(formats.includes('svg')){
+        const svgOptions = Object.assign({}, baseOptions, { data: line, type: 'svg' });
+        const svgQR = new QRCodeStyling(svgOptions);
+        const rawSvgBlob = await svgQR.getRawData('svg');
+        const rawSvgText = await rawSvgBlob.text();
+        const centeredSvgText = centerSvgString(rawSvgText, svgOptions.width);
+        const svgBlob = new Blob([centeredSvgText], { type: 'image/svg+xml' });
+        const name = `${i+1}-${slug}.svg`;
+        batchBlobs.push({ name, blob: svgBlob });
+        itemFiles.push({ name, blob: svgBlob });
+      }
+
+      const item = document.createElement('div');
+      item.className = 'batch-item';
+      item.innerHTML = `<img src="${thumbUrl}" alt=""><button type="button">Download</button>`;
+      item.querySelector('button').addEventListener('click', ()=>{
+        itemFiles.forEach(f => triggerDownload(URL.createObjectURL(f.blob), f.name));
+      });
+      results.appendChild(item);
+    } catch(err){
+      const item = document.createElement('div');
+      item.className = 'batch-item';
+      item.innerHTML = `<span style="font-size:10px;color:var(--danger);text-align:center;">failed:<br>${slug}</span>`;
+      results.appendChild(item);
+      console.error('Batch item failed:', line, err);
+    }
+
+    status.textContent = `Generating ${i+1} / ${lines.length}…`;
+  }
+
+  status.textContent = `Done — ${lines.length} QR code${lines.length>1?'s':''} generated (${formats.join(', ')}).`;
+  zipRow.style.display = 'flex';
+});
+
+document.getElementById('batchZip').addEventListener('click', async ()=>{
+  if(batchBlobs.length === 0) return;
+  const status = document.getElementById('batchStatus');
+  status.textContent = 'Zipping…';
+  const zip = new JSZip();
+  batchBlobs.forEach(({name, blob}) => zip.file(name, blob));
+  const zipBlob = await zip.generateAsync({ type: 'blob' });
+  triggerDownload(URL.createObjectURL(zipBlob), 'qr-batch.zip');
+  status.textContent = `Done — ${batchBlobs.length} file${batchBlobs.length>1?'s':''} zipped.`;
+});
+</script>
+
+</body>
+</html>
